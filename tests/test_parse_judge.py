@@ -87,10 +87,20 @@ def test_index_keys_without_id_tags():
 
 def test_empty_response_and_timeout(setup):
     r = _judge(setup, "", error_kind="empty_200")
-    assert r.empty and r.summary()["missing_tail"] == 1.0
+    assert r.empty and r.summary()["missing_cut"] == 1.0
     r = _judge(setup, '{"items": [', error_kind="timeout")
     assert r.timeout and r.truncated
 
 
 def test_selftest_passes():
     assert all(passed for _, passed, _ in judge.selftest())
+
+
+def test_missing_kinds(setup):
+    _, _, perfect = setup
+    middle = perfect[:3] + perfect[4:8]
+    r = _judge(setup, json.dumps({"items": middle}, ensure_ascii=False), finish_reason="stop")
+    kinds = [i.missing_kind for i in r.items]
+    assert kinds[3] == "skipped" and kinds[8:] == ["stopped"] * 4
+    r = _judge(setup, json.dumps({"items": middle}, ensure_ascii=False), finish_reason="length")
+    assert [i.missing_kind for i in r.items][8:] == ["cut"] * 4

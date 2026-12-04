@@ -1,8 +1,10 @@
 """Judge one packed response against the ground truth. No LLM and no human grading.
 
 Per email (in input order):
-- present / missing. Missing ones are split into "tail" (nothing after them came
-  back and the output was cut off) and "skipped" (later emails did come back).
+- present / missing. Missing ones are split into "cut" (nothing after them came
+  back and the output was cut off), "stopped" (nothing after them came back although
+  the output ended normally: the model gave up early) and "skipped" (later emails did
+  come back).
 - order_no: ok / decoy (a decoy number of the same email) / swapped (the order
   number of another email in the same request) / wrong / empty.
 - category, urgency: correct or not.
@@ -59,7 +61,7 @@ class ItemJudgement:
     summary_len: int | None = None
     summary_keyword: bool | None = None
     neighbor: int | None = None  # +1 / -1 when the order number belongs to a neighbor
-    missing_kind: str | None = None  # tail / skipped
+    missing_kind: str | None = None  # cut / stopped / skipped
 
     @property
     def all_ok(self) -> bool:
@@ -100,7 +102,8 @@ class RequestJudgement:
             "duplicates": self.duplicates,
             "shift_runs": self.shift_runs,
             "present": rate(lambda i: i.present),
-            "missing_tail": rate(lambda i: i.missing_kind == "tail"),
+            "missing_cut": rate(lambda i: i.missing_kind == "cut"),
+            "missing_stopped": rate(lambda i: i.missing_kind == "stopped"),
             "missing_skipped": rate(lambda i: i.missing_kind == "skipped"),
             "order_ok": rate(lambda i: i.order == "ok"),
             "order_decoy": rate(lambda i: i.order == "decoy"),
@@ -197,8 +200,12 @@ def judge(
     last_present = max((j.position for j in judgements if j.present), default=-1)
     for j in judgements:
         if not j.present:
-            j.missing_kind = "tail" if (j.position > last_present and (truncated or not parsed.items)) \
-                else "skipped"
+            if j.position < last_present:
+                j.missing_kind = "skipped"
+            elif truncated or not parsed.items:
+                j.missing_kind = "cut"
+            else:
+                j.missing_kind = "stopped"
 
     shift_runs = 0
     run_len, run_dir = 0, None
@@ -271,9 +278,14 @@ def selftest(m: int = 30, seed: int = 11) -> list[tuple[str, bool, str]]:
     cut = json.dumps({"items": perfect}, ensure_ascii=False)
     cut_at = cut.find(json.dumps(perfect[keep], ensure_ascii=False)[:20]) + 10
     s = run(None, finish="length", raw=cut[:cut_at]).summary()
-    results.append(("cut-off output: tail is missing, the rest is salvaged",
-                    abs(s["missing_tail"] - (m - keep) / m) < 0.04 and s["salvaged"],
-                    f"tail={s['missing_tail']} salvaged={s['salvaged']}"))
+    results.append(("cut-off output: the tail is 'cut', the rest is salvaged",
+                    abs(s["missing_cut"] - (m - keep) / m) < 0.04 and s["salvaged"],
+                    f"cut={s['missing_cut']} salvaged={s['salvaged']}"))
+
+    s = run(perfect[:keep]).summary()
+    results.append(("a short but complete answer is 'stopped', not 'cut'",
+                    abs(s["missing_stopped"] - (m - keep) / m) < 0.04 and s["missing_cut"] == 0.0,
+                    f"stopped={s['missing_stopped']} cut={s['missing_cut']}"))
 
     swapped_quotes = [item | {"quote": perfect[(i + 5) % m]["quote"]} for i, item in enumerate(perfect)]
     s = run(swapped_quotes).summary()
@@ -285,7 +297,7 @@ def selftest(m: int = 30, seed: int = 11) -> list[tuple[str, bool, str]]:
 
     skipped = [item for i, item in enumerate(perfect) if i % 10 != 3]
     s = run(skipped).summary()
-    results.append(("dropped middle items are skipped, not tail",
-                    s["missing_skipped"] > 0 and s["missing_tail"] == 0.0,
-                    f"skipped={s['missing_skipped']} tail={s['missing_tail']}"))
+    results.append(("dropped middle items are skipped, not cut or stopped",
+                    s["missing_skipped"] > 0 and s["missing_cut"] == 0.0 and s["missing_stopped"] == 0.0,
+                    f"skipped={s['missing_skipped']} cut={s['missing_cut']}"))
     return results
