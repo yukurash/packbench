@@ -26,6 +26,22 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def dataset_path(m: int, seed: int, profile: str):
+    return config.paths().work / f"emails-{profile}-seed{seed}-m{m}.jsonl"
+
+
+def cmd_gen(args: argparse.Namespace) -> int:
+    from . import dataset
+
+    emails = dataset.generate(args.m, seed=args.seed, profile=args.profile)
+    out = dataset_path(args.m, args.seed, args.profile)
+    dataset.save(emails, out)
+    chars = sum(len(e.body) for e in emails)
+    print(f"{len(emails)} emails, {chars} chars (avg {chars // max(len(emails), 1)}) -> {out}")
+    print(f"sha256 {dataset.digest(emails)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="packbench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"packbench {__version__}")
@@ -33,6 +49,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("doctor", help="check the data dir and the API token")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("gen", help="generate fictional emails (no API calls)")
+    p.add_argument("--m", type=int, default=200, help="number of emails")
+    p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--profile", default="normal", choices=["short", "normal", "long"])
+    p.set_defaults(func=cmd_gen)
     return parser
 
 
