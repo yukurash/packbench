@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Raw runs, drafts and the article never belong in this repo.
+# They live outside it (PACKBENCH_DATA_DIR, default ../packbench-private).
+runs/
+article/
+work/
+raw/
+data/
+*-private/
+
+# Secrets and local config
+.env
+.env.*
