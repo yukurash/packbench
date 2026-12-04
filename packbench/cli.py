@@ -55,6 +55,47 @@ def cmd_judge(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def _ledger():
+    from .ledger import Ledger
+
+    return Ledger(config.paths().ledger, config.max_requests())
+
+
+def cmd_ledger(_: argparse.Namespace) -> int:
+    import json
+
+    print(json.dumps(_ledger().summary(), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_models(_: argparse.Namespace) -> int:
+    from .client import Client
+
+    for name in Client(ledger=_ledger()).models():
+        print(name)
+    return 0
+
+
+def cmd_smoke(args: argparse.Namespace) -> int:
+    import json
+
+    from . import smoke
+    from .client import Client
+
+    client = Client(ledger=_ledger())
+    out = config.paths().work / "smoke.jsonl"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    checks = smoke.CHECKS if args.check == "all" else [args.check]
+    with out.open("a", encoding="utf-8") as f:
+        for check in checks:
+            for row in smoke.run(client, args.model, check):
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                shown = {k: v for k, v in row.items() if k not in ("content_head", "at")}
+                print(json.dumps(shown, ensure_ascii=False))
+    print(f"-> {out}  (ledger: {client.ledger.used()}/{client.ledger.cap} this month)")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="packbench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"packbench {__version__}")
@@ -72,6 +113,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("judge", help="judge responses against the ground truth")
     p.add_argument("--selftest", action="store_true", help="feed known-broken answers to the judge")
     p.set_defaults(func=cmd_judge)
+
+    p = sub.add_parser("ledger", help="requests used this month, by phase, model and outcome")
+    p.set_defaults(func=cmd_ledger)
+
+    p = sub.add_parser("models", help="list the models the API offers")
+    p.set_defaults(func=cmd_models)
+
+    p = sub.add_parser("smoke", help="Day-0 checks against the real API (costs a few requests)")
+    p.add_argument("--model", required=True)
+    p.add_argument("--check", default="basic", choices=["all", "basic", "maxout", "speed", "schema", "temp"])
+    p.set_defaults(func=cmd_smoke)
     return parser
 
 
