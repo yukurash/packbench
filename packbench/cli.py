@@ -42,6 +42,19 @@ def cmd_gen(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_judge(args: argparse.Namespace) -> int:
+    from . import judge
+
+    if not args.selftest:
+        print("judging saved runs arrives with the runner; use --selftest for now")
+        return 2
+    ok = True
+    for name, passed, detail in judge.selftest():
+        ok = ok and passed
+        print(f"[{'ok' if passed else 'NG'}] {name} ({detail})")
+    return 0 if ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="packbench", description=__doc__)
     parser.add_argument("--version", action="version", version=f"packbench {__version__}")
@@ -55,6 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--profile", default="normal", choices=["short", "normal", "long"])
     p.set_defaults(func=cmd_gen)
+
+    p = sub.add_parser("judge", help="judge responses against the ground truth")
+    p.add_argument("--selftest", action="store_true", help="feed known-broken answers to the judge")
+    p.set_defaults(func=cmd_judge)
     return parser
 
 
